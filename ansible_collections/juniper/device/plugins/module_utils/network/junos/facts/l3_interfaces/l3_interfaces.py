@@ -141,9 +141,26 @@ class L3_interfacesFacts(object):
         )
         # Identity keys must be set for any l3-relevant unit, including
         # description-only / vlan-id-only units that carry no <family>.
-        if "description" in unit or "vlan-id" in unit or has_l3_family:
+        if (
+            "description" in unit
+            or "vlan-id" in unit
+            or has_l3_family
+            or any(
+                key in unit
+                for key in (
+                    "virtual-gateway-accept-data",
+                    "virtual-gateway-v4-mac",
+                    "virtual-gateway-v6-mac",
+                )
+            )
+        ):
             interface["name"] = int_dict["name"]
             interface["unit"] = unit["name"]
+        if "virtual-gateway-accept-data" in unit:
+            interface["virtual_gateway_accept_data"] = True
+        for key in ("virtual-gateway-v4-mac", "virtual-gateway-v6-mac"):
+            if key in unit:
+                interface[key.replace("-", "_")] = unit[key]
         if "vlan-tagging" in int_dict:
             interface["vlan_tagging"] = True
         if "description" in unit:

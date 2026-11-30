@@ -80,6 +80,23 @@ options:
         description:
         - Protocol family maximum transmission unit.
         type: int
+      virtual_gateway_accept_data:
+        description:
+        - Enable virtual gateway data acceptance on the logical interface.
+        - Set to C(false) to remove the setting; omit to leave it unchanged when merging.
+        type: bool
+      virtual_gateway_v4_mac:
+        description:
+        - Virtual gateway MAC address for IPv4.
+        - Existing settings omitted from C(replaced) or C(overridden), or belonging to
+          units selected by C(deleted), are removed along with other managed configuration.
+        type: str
+      virtual_gateway_v6_mac:
+        description:
+        - Virtual gateway MAC address for IPv6.
+        - Existing settings omitted from C(replaced) or C(overridden), or belonging to
+          units selected by C(deleted), are removed along with other managed configuration.
+        type: str
       ipv4:
         description:
         - IPv4 addresses to be set for the Layer 3 logical interface mentioned in
@@ -159,6 +176,9 @@ EXAMPLES = """
     config:
       - name: irb
         unit: 216
+        virtual_gateway_accept_data: true
+        virtual_gateway_v4_mac: "de:ad:be:ef:ca:fe"
+        virtual_gateway_v6_mac: "de:ad:be:ef:ca:ff"
         ipv4:
           - address: 10.195.217.66/28
             virtual_gateway_address: 10.195.217.65

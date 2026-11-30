@@ -210,6 +210,10 @@ class L3_interfaces(ConfigBase):
                   the current configuration
         """
         intf_xml = []
+        existing_l3_intfs = {
+            (intf["name"], str(intf["unit"])): intf for intf in have
+            if "name" in intf and "unit" in intf
+        }
         for config in want:
             root_node, unit_node = self._get_common_xml_node(config["name"])
             if config.get("vlan_tagging"):
@@ -219,6 +223,23 @@ class L3_interfaces(ConfigBase):
                 build_child_xml_node(unit_node, "description", config["description"])
             if config.get("vlan_id") is not None:
                 build_child_xml_node(unit_node, "vlan-id", str(config["vlan_id"]))
+            accept_data = config.get("virtual_gateway_accept_data")
+            current = existing_l3_intfs.get((config["name"], str(config["unit"])), {})
+            if accept_data is True:
+                build_child_xml_node(unit_node, "virtual-gateway-accept-data")
+            elif accept_data is False and (
+                self._module.params["state"] == "rendered"
+                or (
+                    self._module.params["state"] == "merged"
+                    and current.get("virtual_gateway_accept_data")
+                )
+            ):
+                build_child_xml_node(
+                    unit_node, "virtual-gateway-accept-data", None, {"delete": "delete"},
+                )
+            for key in ("virtual_gateway_v4_mac", "virtual_gateway_v6_mac"):
+                if config.get(key) is not None:
+                    build_child_xml_node(unit_node, key.replace("_", "-"), config[key])
             if config.get("ipv4"):
                 self.build_ipaddr_et(config, unit_node)
             if config.get("ipv6"):
@@ -278,6 +299,15 @@ class L3_interfaces(ConfigBase):
             build_child_xml_node(unit_node, "name", str(config["unit"]))
             family = build_child_xml_node(unit_node, "family")
             if intf:
+                for key in (
+                    "virtual_gateway_accept_data",
+                    "virtual_gateway_v4_mac",
+                    "virtual_gateway_v6_mac",
+                ):
+                    if key in intf:
+                        build_child_xml_node(
+                            unit_node, key.replace("_", "-"), None, {"delete": "delete"},
+                        )
                 if "description" in intf:
                     build_child_xml_node(
                         unit_node,
