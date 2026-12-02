@@ -889,6 +889,40 @@ options:
           vpn_apply_export: &vpn_apply_export
             description: Apply BGP export policy when exporting VPN routes.
             type: bool
+          dynamic_neighbors:
+            description: Specify list of BGP dynamic neighbors.
+            type: list
+            elements: dict
+            suboptions:
+              name:
+                description: Specify the dynamic neighbor name.
+                type: str
+              peer_auto_discovery:
+                description: Configure peer auto-discovery.
+                type: dict
+                suboptions:
+                  family:
+                    description: Configure peer auto-discovery families.
+                    type: dict
+                    suboptions:
+                      inet6:
+                        description: Configure IPv6 peer auto-discovery.
+                        type: dict
+                        suboptions:
+                          ipv6_nd:
+                            description: Enable IPv6 neighbor discovery.
+                            type: bool
+                  interfaces:
+                    description: Specify interfaces for peer auto-discovery.
+                    type: list
+                    elements: dict
+                    suboptions:
+                      name:
+                        description: Specify the interface name.
+                        type: str
+                      disable:
+                        description: Disable peer auto-discovery on the interface.
+                        type: bool
           neighbors:
             description: Specify list of neighbors.
             type: list

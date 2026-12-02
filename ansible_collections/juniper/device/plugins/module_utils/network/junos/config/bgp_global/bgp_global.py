@@ -330,6 +330,12 @@ class Bgp_global(ConfigBase):
                     # Generate commands for nodes with child attributes
                     self.parse_attrib(groups_node, group)
 
+                    if group.get("dynamic_neighbors"):
+                        self._render_dynamic_neighbors(
+                            groups_node,
+                            group["dynamic_neighbors"],
+                        )
+
                     # Generate commands for each neighbors
                     if group.get("neighbors"):
                         neighbors = group.get("neighbors")
@@ -374,6 +380,52 @@ class Bgp_global(ConfigBase):
             bgp_xml.append(bgp_root)
 
         return bgp_xml
+
+    def _render_dynamic_neighbors(self, group_node, dynamic_neighbors):
+        for dynamic_neighbor in dynamic_neighbors:
+            dynamic_neighbor_node = build_child_xml_node(
+                group_node,
+                "dynamic-neighbor",
+            )
+            build_child_xml_node(
+                dynamic_neighbor_node,
+                "name",
+                dynamic_neighbor["name"],
+            )
+            peer_auto_discovery = dynamic_neighbor.get("peer_auto_discovery")
+            if not peer_auto_discovery:
+                continue
+
+            discovery_node = build_child_xml_node(
+                dynamic_neighbor_node,
+                "peer-auto-discovery",
+            )
+            family = peer_auto_discovery.get("family", {})
+            inet6 = family.get("inet6", {})
+            if "ipv6_nd" in inet6:
+                build_child_xml_node(
+                    build_child_xml_node(
+                        build_child_xml_node(discovery_node, "family"),
+                        "inet6",
+                    ),
+                    "ipv6-nd",
+                    None,
+                    None if inet6["ipv6_nd"] else {"delete": "delete"},
+                )
+
+            for interface in peer_auto_discovery.get("interfaces", []):
+                interface_node = build_child_xml_node(
+                    discovery_node,
+                    "interface",
+                )
+                build_child_xml_node(interface_node, "name", interface["name"])
+                if "disable" in interface:
+                    build_child_xml_node(
+                        interface_node,
+                        "disable",
+                        None,
+                        None if interface["disable"] else {"delete": "delete"},
+                    )
 
     def parse_attrib(self, bgp_root, want):
         if want.get("traceoptions"):
@@ -1092,6 +1144,11 @@ class Bgp_global(ConfigBase):
                 build_child_xml_node(group_node, "name", group["name"])
                 self._delete_apply_groups(group_node, group)
                 self._delete_requested_attributes(group_node, group, parser)
+                if group.get("dynamic_neighbors"):
+                    self._delete_dynamic_neighbors(
+                        group_node,
+                        group["dynamic_neighbors"],
+                    )
                 if group.get("neighbors"):
                     for neighbor in group.get("neighbors"):
                         neighbor_node = build_child_xml_node(
@@ -1114,6 +1171,64 @@ class Bgp_global(ConfigBase):
                             parser,
                         )
         return bgp_root
+
+    def _delete_dynamic_neighbors(self, group_node, dynamic_neighbors):
+        delete = {"delete": "delete"}
+        for dynamic_neighbor in dynamic_neighbors:
+            dynamic_neighbor_node = build_child_xml_node(
+                group_node,
+                "dynamic-neighbor",
+                None,
+                delete if set(dynamic_neighbor) == {"name"} else None,
+            )
+            build_child_xml_node(
+                dynamic_neighbor_node,
+                "name",
+                dynamic_neighbor["name"],
+            )
+            peer_auto_discovery = dynamic_neighbor.get("peer_auto_discovery", {})
+            discovery_node = None
+            if "family" in peer_auto_discovery:
+                family = peer_auto_discovery["family"]
+                inet6 = family.get("inet6", {})
+                if "ipv6_nd" in inet6:
+                    discovery_node = build_child_xml_node(
+                        dynamic_neighbor_node,
+                        "peer-auto-discovery",
+                    )
+                    build_child_xml_node(
+                        build_child_xml_node(
+                            build_child_xml_node(
+                                discovery_node,
+                                "family",
+                            ),
+                            "inet6",
+                        ),
+                        "ipv6-nd",
+                        None,
+                        delete,
+                    )
+            if peer_auto_discovery.get("interfaces"):
+                if discovery_node is None:
+                    discovery_node = build_child_xml_node(
+                        dynamic_neighbor_node,
+                        "peer-auto-discovery",
+                    )
+                for interface in peer_auto_discovery["interfaces"]:
+                    interface_node = build_child_xml_node(
+                        discovery_node,
+                        "interface",
+                        None,
+                        delete if set(interface) == {"name"} else None,
+                    )
+                    build_child_xml_node(interface_node, "name", interface["name"])
+                    if "disable" in interface:
+                        build_child_xml_node(
+                            interface_node,
+                            "disable",
+                            None,
+                            delete,
+                        )
 
     def _delete_requested_attributes(self, node, want, parser):
         delete = {"delete": "delete"}

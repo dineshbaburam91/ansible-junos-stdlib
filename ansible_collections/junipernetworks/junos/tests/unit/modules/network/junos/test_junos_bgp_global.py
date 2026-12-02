@@ -107,6 +107,149 @@ class TestJunosBgp_globalModule(TestJunosModule):
             for policy_type, expected in policies.items():
                 self.assertEqual(scope.xpath("nc:" + policy_type + "/text()", namespaces=namespace), expected)
 
+    def test_junos_bgp_global_rendered_dynamic_neighbors(self):
+        config = {
+            "groups": [
+                {
+                    "name": "TEST",
+                    "dynamic_neighbors": [
+                        {
+                            "name": "T1",
+                            "peer_auto_discovery": {
+                                "family": {"inet6": {"ipv6_nd": True}},
+                                "interfaces": [
+                                    {"name": "et-0/0/11.100", "disable": True},
+                                    {"name": "et-0/0/22.100", "disable": False},
+                                ],
+                            },
+                        },
+                    ],
+                },
+            ],
+        }
+        set_module_args(dict(config=config, state="rendered"))
+        rendered = self.execute_module(changed=False)["rendered"]
+        root = etree.fromstring(rendered.encode())
+        namespace = {"nc": "urn:ietf:params:xml:ns:netconf:base:1.0"}
+
+        dynamic_neighbor = root.find(".//nc:dynamic-neighbor", namespace)
+        self.assertEqual(dynamic_neighbor.findtext("nc:name", namespaces=namespace), "T1")
+        self.assertIsNotNone(
+            dynamic_neighbor.find(
+                "nc:peer-auto-discovery/nc:family/nc:inet6/nc:ipv6-nd",
+                namespace,
+            ),
+        )
+        interfaces = dynamic_neighbor.findall(
+            "nc:peer-auto-discovery/nc:interface",
+            namespace,
+        )
+        self.assertEqual(
+            interfaces[0].findtext("nc:name", namespaces=namespace),
+            "et-0/0/11.100",
+        )
+        self.assertIsNotNone(interfaces[0].find("nc:disable", namespace))
+        self.assertEqual(
+            interfaces[1].find("nc:disable", namespace).get("delete"),
+            "delete",
+        )
+
+    def test_junos_bgp_global_parsed_dynamic_neighbors(self):
+        parsed_str = """
+            <rpc-reply><configuration><protocols><bgp>
+                <group><name>TEST</name>
+                    <dynamic-neighbor><name>T1</name><peer-auto-discovery>
+                        <family><inet6><ipv6-nd/></inet6></family>
+                        <interface><name>et-0/0/11.100</name></interface>
+                        <interface><name>et-0/0/22.100</name><disable/></interface>
+                    </peer-auto-discovery></dynamic-neighbor>
+                </group>
+            </bgp></protocols></configuration></rpc-reply>
+        """
+        set_module_args(dict(running_config=parsed_str, state="parsed"))
+        parsed = self.execute_module(changed=False)["parsed"]
+
+        self.assertEqual(
+            parsed["groups"][0]["dynamic_neighbors"],
+            [
+                {
+                    "name": "T1",
+                    "peer_auto_discovery": {
+                        "family": {"inet6": {"ipv6_nd": True}},
+                        "interfaces": [
+                            {"name": "et-0/0/11.100"},
+                            {"name": "et-0/0/22.100", "disable": True},
+                        ],
+                    },
+                },
+            ],
+        )
+
+    def test_junos_bgp_global_deleted_dynamic_neighbor(self):
+        set_module_args(
+            dict(
+                config={
+                    "groups": [
+                        {
+                            "name": "TEST",
+                            "dynamic_neighbors": [{"name": "T1"}],
+                        },
+                    ],
+                },
+                state="deleted",
+            ),
+        )
+        commands = [
+            '<nc:protocols xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">'
+            "<nc:bgp><nc:group><nc:name>TEST</nc:name>"
+            '<nc:dynamic-neighbor delete="delete"><nc:name>T1</nc:name>'
+            "</nc:dynamic-neighbor></nc:group></nc:bgp></nc:protocols>",
+            '<nc:routing-options xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0"/>',
+        ]
+        result = self.execute_module(changed=True, commands=commands)
+        self.assertEqual(sorted(result["commands"]), sorted(commands))
+
+    def test_junos_bgp_global_deleted_dynamic_neighbor_attributes(self):
+        set_module_args(
+            dict(
+                config={
+                    "groups": [
+                        {
+                            "name": "TEST",
+                            "dynamic_neighbors": [
+                                {
+                                    "name": "T1",
+                                    "peer_auto_discovery": {
+                                        "family": {"inet6": {"ipv6_nd": True}},
+                                        "interfaces": [
+                                            {
+                                                "name": "et-0/0/11.100",
+                                                "disable": True,
+                                            },
+                                        ],
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                },
+                state="deleted",
+            ),
+        )
+        commands = [
+            '<nc:protocols xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">'
+            "<nc:bgp><nc:group><nc:name>TEST</nc:name><nc:dynamic-neighbor>"
+            "<nc:name>T1</nc:name><nc:peer-auto-discovery><nc:family><nc:inet6>"
+            '<nc:ipv6-nd delete="delete"/></nc:inet6></nc:family><nc:interface>'
+            "<nc:name>et-0/0/11.100</nc:name>"
+            '<nc:disable delete="delete"/></nc:interface>'
+            "</nc:peer-auto-discovery></nc:dynamic-neighbor></nc:group></nc:bgp>"
+            "</nc:protocols>",
+            '<nc:routing-options xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0"/>',
+        ]
+        result = self.execute_module(changed=True, commands=commands)
+        self.assertEqual(sorted(result["commands"]), sorted(commands))
+
     def test_junos_bgp_global_parsed_policy_chains(self):
         parsed_str = """
             <rpc-reply><configuration><protocols><bgp>
