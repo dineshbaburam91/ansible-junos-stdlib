@@ -257,13 +257,16 @@ class Routing_instances(ConfigBase):
                 interfaces = instance.get("interfaces")
                 for interface in interfaces:
                     int_node = build_child_xml_node(rinst_node, "interface")
+                    build_child_xml_node(int_node, "name", interface["name"])
+                    if interface.get("active") is not None:
+                        attr = "active" if interface["active"] else "inactive"
+                        int_node.set(attr, attr)
                     if interface.get("protect_interface"):
                         build_child_xml_node(
                             int_node,
                             "protect-interface",
-                            interface["protect-interface"],
+                            interface["protect_interface"],
                         )
-                    build_child_xml_node(int_node, "name", interface["name"])
 
             # add child node bridge-domains
             if instance.get("bridge_domains"):
@@ -333,6 +336,25 @@ class Routing_instances(ConfigBase):
             if instance.get("protocols"):
                 self._render_protocols(rinst_node, instance)
 
+            if instance.get("service_type"):
+                build_child_xml_node(rinst_node, "service-type", instance["service_type"])
+            if instance.get("vtep_source_interface"):
+                source = instance["vtep_source_interface"]
+                node = build_child_xml_node(rinst_node, "vtep-source-interface")
+                if source.get("name"):
+                    build_child_xml_node(node, "interface-name", source["name"])
+                if source.get("family"):
+                    build_child_xml_node(node, source["family"])
+            if instance.get("vrf_target"):
+                target = instance["vrf_target"]
+                node = build_child_xml_node(rinst_node, "vrf-target")
+                if target.get("target"):
+                    build_child_xml_node(node, "community", target["target"])
+                if target.get("auto") is not None:
+                    build_child_xml_node(node, "auto", None, None if target["auto"] else {"delete": "delete"})
+            if instance.get("vlans"):
+                self._render_vlans(rinst_node, instance["vlans"])
+
             # add node vrf-import
             if instance.get("vrf_imports"):
                 vrf_imports = instance.get("vrf_imports")
@@ -349,6 +371,21 @@ class Routing_instances(ConfigBase):
                 instance_xml.append(rinst_node)
 
         return instance_xml
+
+    def _render_vlans(self, parent, vlans):
+        container = build_child_xml_node(parent, "vlans")
+        for vlan in vlans:
+            node = build_child_xml_node(container, "vlan")
+            build_child_xml_node(node, "name", vlan["name"])
+            for key in ("vlan_id", "l3_interface"):
+                if vlan.get(key) is not None:
+                    build_child_xml_node(node, key.replace("_", "-"), vlan[key])
+            for name in vlan.get("interfaces") or []:
+                interface = build_child_xml_node(node, "interface")
+                build_child_xml_node(interface, "name", name)
+            if vlan.get("vxlan") and vlan["vxlan"].get("vni") is not None:
+                vxlan = build_child_xml_node(node, "vxlan")
+                build_child_xml_node(vxlan, "vni", vlan["vxlan"]["vni"])
 
     def _render_routing_options(self, rinst_node, instance):
         routing_options = instance.get("routing_options")
@@ -390,10 +427,29 @@ class Routing_instances(ConfigBase):
             if not protocol:
                 continue
             protocol_name = protocol.get("name")
+            evpn_options = any(protocol.get(key) is not None for key in ("encapsulation", "default_gateway", "vni_options"))
+            if evpn_options and protocol_name != "evpn":
+                self._module.fail_json(msg="encapsulation, default_gateway and vni_options require protocol name evpn")
             if not protocol_name:
                 continue
             protocol_node = build_child_xml_node(protocols_node, protocol_name)
+            if evpn_options:
+                for key in ("encapsulation", "default_gateway"):
+                    if protocol.get(key) is not None:
+                        build_child_xml_node(protocol_node, key.replace("_", "-"), protocol[key])
+                if protocol.get("vni_options"):
+                    options = build_child_xml_node(protocol_node, "vni-options")
+                    for entry in protocol["vni_options"]:
+                        vni = build_child_xml_node(options, "vni")
+                        build_child_xml_node(vni, "name", entry["vni"])
+                        if entry.get("vrf_target"):
+                            target = build_child_xml_node(vni, "vrf-target")
+                            build_child_xml_node(target, "community", entry["vrf_target"])
             family = protocol.get("family")
+            if not family:
+                if any(protocol.get(key) is not None for key in ("group", "maximum_prefixes", "threshold")):
+                    self._module.fail_json(msg="family is required for protocol prefix limits")
+                continue
             family_name = "inet" if family == "ipv4" else "inet6" if family == "ipv6" else family
             family_node = build_child_xml_node(protocol_node, "family")
             family_value_node = build_child_xml_node(family_node, family_name)

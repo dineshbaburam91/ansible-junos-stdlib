@@ -28,6 +28,8 @@ __metaclass__ = type
 
 from unittest.mock import patch
 
+import xmltodict
+
 from ansible_collections.juniper.device.plugins.modules import junos_routing_instances
 from ansible_collections.junipernetworks.junos.tests.unit.modules.utils import set_module_args
 
@@ -94,6 +96,72 @@ class TestJunosRouting_instancesModule(TestJunosModule):
         for entry in entry_list:
             if entry.get("instance"):
                 entry["routing_instances"].sort(key=lambda i: i.get("name"))
+
+    def test_mac_vrf_render_parse_and_gather(self):
+        config = [dict(
+            name="fabric", type="mac-vrf", service_type="vlan-aware",
+            vtep_source_interface=dict(name="lo0.0", family="inet6"),
+            vrf_target=dict(target="target:4259840401L:1", auto=True),
+            interfaces=[dict(name="et-0/0/0.0", active=False), dict(name="et-0/0/6.0", active=True)],
+            protocols=[dict(name="evpn", encapsulation="vxlan", default_gateway="advertise", vni_options=[
+                dict(vni=10, vrf_target="target:4259840401L:10"),
+                dict(vni=30, vrf_target="target:4259840401L:30"),
+            ])],
+            vlans=[dict(name="LAN", vlan_id=30, l3_interface="irb.30", vxlan=dict(vni=30)),
+                   dict(name="MGMT", vlan_id=20, interfaces=["et-0/0/0.20"], vxlan=dict(vni=20))],
+        )]
+        instance_xml = (
+            "<instance><name>fabric</name><instance-type>mac-vrf</instance-type>"
+            "<service-type>vlan-aware</service-type><vtep-source-interface><interface-name>lo0.0</interface-name>"
+            "<inet6/></vtep-source-interface><vrf-target><community>target:4259840401L:1</community><auto/></vrf-target>"
+            '<interface inactive="inactive"><name>et-0/0/0.0</name></interface>'
+            "<interface><name>et-0/0/6.0</name></interface>"
+            "<protocols><evpn><encapsulation>vxlan</encapsulation><default-gateway>advertise</default-gateway>"
+            "<vni-options><vni><name>10</name><vrf-target><community>target:4259840401L:10</community></vrf-target></vni>"
+            "<vni><name>30</name><vrf-target><community>target:4259840401L:30</community></vrf-target></vni>"
+            "</vni-options></evpn></protocols><vlans><vlan><name>LAN</name><vlan-id>30</vlan-id>"
+            "<l3-interface>irb.30</l3-interface><vxlan><vni>30</vni></vxlan></vlan><vlan>"
+            "<name>MGMT</name><vlan-id>20</vlan-id><interface><name>et-0/0/0.20</name></interface>"
+            "<vxlan><vni>20</vni></vxlan></vlan></vlans></instance>"
+        )
+        xml = "<rpc-reply><configuration><routing-instances>" + instance_xml + "</routing-instances></configuration></rpc-reply>"
+        set_module_args(dict(config=config, state="rendered"))
+        rendered = self.execute_module(changed=False)["rendered"]
+        rendered_instance = xmltodict.parse(
+            rendered, process_namespaces=True,
+            namespaces={"urn:ietf:params:xml:ns:netconf:base:1.0": None},
+        )["routing-instances"]["instance"]
+        expected = instance_xml.replace("<interface><name>et-0/0/6", '<interface active="active"><name>et-0/0/6')
+        self.assertEqual(rendered_instance, xmltodict.parse(expected)["instance"])
+        set_module_args(dict(state="parsed", running_config=xml))
+        self.assertEqual(self.execute_module(changed=False)["parsed"], config)
+        set_module_args(dict(state="gathered"))
+        with patch.object(self, "load_fixtures"):
+            self.execute_show_command.side_effect = None
+            self.execute_show_command.return_value = xml
+            self.assertEqual(self.execute_module(changed=False)["gathered"], config)
+
+    def test_mac_vrf_merge_single_vni_target(self):
+        set_module_args(dict(state="merged", config=[dict(name="fabric", protocols=[
+            dict(name="evpn", vni_options=[dict(vni=10, vrf_target="target:4259840401L:11")]),
+        ])]))
+        expected = (
+            '<nc:routing-instances xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">'
+            "<nc:instance><nc:name>fabric</nc:name><nc:protocols><nc:evpn><nc:vni-options>"
+            "<nc:vni><nc:name>10</nc:name><nc:vrf-target><nc:community>target:4259840401L:11</nc:community>"
+            "</nc:vrf-target></nc:vni></nc:vni-options></nc:evpn></nc:protocols></nc:instance></nc:routing-instances>"
+        )
+        self.assertEqual(self.execute_module(changed=True)["commands"], [expected])
+        self.mock_commit_configuration.reset_mock()
+        self.load_config.return_value = ""
+        self.assertFalse(self.execute_module(changed=False)["changed"])
+        self.mock_commit_configuration.assert_not_called()
+
+    def test_mac_vrf_remove_auto_target(self):
+        set_module_args(dict(config=[dict(name="fabric", vrf_target=dict(auto=False))], state="rendered"))
+        rendered = self.execute_module(changed=False)["rendered"]
+        self.assertIn('<nc:vrf-target><nc:auto delete="delete"/></nc:vrf-target>', rendered)
+        self.assertNotIn("<nc:community", rendered)
 
     def test_junos_routing_instances_domains_merged(self):
         set_module_args(

@@ -55,6 +55,7 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                     "options": {
                         "name": {"type": "str"},
                         "protect_interface": {"type": "str"},
+                        "active": {"type": "bool"},
                     },
                     "type": "list",
                 },
@@ -82,6 +83,26 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                 "no_vrf_propagate_ttl": {"type": "bool"},
                 "qualified_bum_pruning_mode": {"type": "bool"},
                 "route_distinguisher": {"type": "str"},
+                "service_type": {"type": "str", "choices": ["vlan-aware", "vlan-based", "vlan-bundle"]},
+                "vrf_target": {
+                    "type": "dict",
+                    "options": {"target": {"type": "str"}, "auto": {"type": "bool"}},
+                },
+                "vtep_source_interface": {
+                    "type": "dict",
+                    "options": {"name": {"type": "str"}, "family": {"type": "str", "choices": ["inet", "inet6"]}},
+                },
+                "vlans": {
+                    "type": "list",
+                    "elements": "dict",
+                    "options": {
+                        "name": {"type": "str", "required": True},
+                        "vlan_id": {"type": "int"},
+                        "interfaces": {"type": "list", "elements": "str"},
+                        "l3_interface": {"type": "str"},
+                        "vxlan": {"type": "dict", "options": {"vni": {"type": "int"}}},
+                    },
+                },
                 "routing_options": {
                     "elements": "dict",
                     "options": {
@@ -95,6 +116,16 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                 "protocols": {
                     "elements": "dict",
                     "options": {
+                        "encapsulation": {"type": "str"},
+                        "default_gateway": {"type": "str", "choices": ["advertise", "do-not-advertise", "no-gateway-community"]},
+                        "vni_options": {
+                            "type": "list",
+                            "elements": "dict",
+                            "options": {
+                                "vni": {"type": "int", "required": True},
+                                "vrf_target": {"type": "str"},
+                            },
+                        },
                         "family": {"choices": ["ipv4", "ipv6"], "type": "str"},
                         "group": {"type": "str"},
                         "maximum_prefixes": {"type": "int"},

@@ -158,6 +158,60 @@ options:
           protect_interface:
             description: Specify name of the protected interface.
             type: str
+          active:
+            description: Activate or deactivate this interface without removing its configuration.
+            type: bool
+      service_type:
+        description: MAC-VRF service type.
+        type: str
+        choices: [vlan-aware, vlan-based, vlan-bundle]
+      vtep_source_interface:
+        description: Layer 3 source interface for VXLAN.
+        type: dict
+        suboptions:
+          name:
+            description: Logical interface name.
+            type: str
+          family:
+            description: Source address family.
+            type: str
+            choices: [inet, inet6]
+      vrf_target:
+        description: Instance route target configuration.
+        type: dict
+        suboptions:
+          target:
+            description: Community used for import and export.
+            type: str
+          auto:
+            description: Enable or remove automatic route target derivation.
+            type: bool
+      vlans:
+        description: VLANs belonging to this instance.
+        type: list
+        elements: dict
+        suboptions:
+          name:
+            description: VLAN name.
+            required: true
+            type: str
+          vlan_id:
+            description: VLAN identifier.
+            type: int
+          interfaces:
+            description: Member interface names.
+            type: list
+            elements: str
+          l3_interface:
+            description: Layer 3 interface for this VLAN.
+            type: str
+          vxlan:
+            description: VXLAN settings for this VLAN.
+            type: dict
+            suboptions:
+              vni:
+                description: VXLAN network identifier.
+                type: int
       l2vpn_id:
         description: Layer-2 vpn-id for this instance.
         type: str
@@ -180,7 +234,7 @@ options:
         description: Enable BUM pruning for VPLS instance.
         type: bool
       protocols:
-        description: Protocol address-family prefix-limit configuration.
+        description: Protocol address-family prefix limits or EVPN configuration.
         type: list
         elements: dict
         suboptions:
@@ -197,6 +251,25 @@ options:
           maximum_prefixes:
             description: Maximum number of prefixes accepted for the protocol family.
             type: int
+          encapsulation:
+            description: EVPN encapsulation, such as C(vxlan).
+            type: str
+          default_gateway:
+            description: EVPN default gateway advertisement mode.
+            type: str
+            choices: [advertise, do-not-advertise, no-gateway-community]
+          vni_options:
+            description: Per-VNI settings for EVPN.
+            type: list
+            elements: dict
+            suboptions:
+              vni:
+                description: VXLAN network identifier.
+                required: true
+                type: int
+              vrf_target:
+                description: Route target community for this VNI.
+                type: str
           threshold:
             description: Percentage of the maximum prefix count that triggers teardown.
             type: int

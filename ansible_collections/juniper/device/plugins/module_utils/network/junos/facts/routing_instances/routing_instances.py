@@ -139,14 +139,8 @@ class Routing_instancesFacts(object):
         conf = conf.get("routing-instances")
 
         # Parse routing instances
-        routing_instances = conf.get("instance")
-        if isinstance(routing_instances, list):
-            for instance in routing_instances:
-                instance_dict = self.parse_instance(instance)
-                routing_instances_config.append(instance_dict)
-        else:
-            instance_dict = self.parse_instance(routing_instances)
-            routing_instances_config.append(instance_dict)
+        for instance in utils.to_list((conf or {}).get("instance")):
+            routing_instances_config.append(self.parse_instance(instance))
 
         return routing_instances_config
 
@@ -178,14 +172,33 @@ class Routing_instancesFacts(object):
 
         # read interfaces
         if instance.get("interface"):
-            interfaces = instance.get("interface")
             interfaces_list = []
-            if isinstance(interfaces, list):
-                for interface in interfaces:
-                    interfaces_list.append(self.parse_interface(interface))
-            else:
-                interfaces_list.append(self.parse_interface(interfaces))
+            for interface in utils.to_list(instance["interface"]):
+                entry = self.parse_interface(interface)
+                if instance.get("instance-type") == "mac-vrf" or "@inactive" in interface or "@active" in interface:
+                    entry["active"] = interface.get("@inactive") != "inactive"
+                interfaces_list.append(entry)
             instance_dict["interfaces"] = interfaces_list
+
+        if instance.get("service-type"):
+            instance_dict["service_type"] = _xml_text(instance["service-type"])
+        if instance.get("vtep-source-interface"):
+            source = instance["vtep-source-interface"]
+            vtep = {"name": _xml_text(source.get("interface-name"))}
+            for family in ("inet", "inet6"):
+                if family in source:
+                    vtep["family"] = family
+            instance_dict["vtep_source_interface"] = vtep
+        if instance.get("vrf-target"):
+            target = instance["vrf-target"]
+            vrf_target = {"target": _xml_text(target.get("community"))}
+            if "auto" in target:
+                vrf_target["auto"] = True
+            instance_dict["vrf_target"] = vrf_target
+        if instance.get("vlans"):
+            instance_dict["vlans"] = [
+                self._parse_vlan(vlan) for vlan in utils.to_list(instance["vlans"].get("vlan"))
+            ]
 
         # read l2vpn-id
         if instance.get("l2vpn-id"):
@@ -281,6 +294,22 @@ class Routing_instancesFacts(object):
             for protocol_name, protocol_cfg in protocols.items():
                 if not isinstance(protocol_cfg, dict):
                     continue
+                if protocol_name == "evpn":
+                    evpn = {}
+                    for key in ("encapsulation", "default-gateway"):
+                        if key in protocol_cfg:
+                            evpn[key.replace("-", "_")] = _xml_text(protocol_cfg[key])
+                    options = protocol_cfg.get("vni-options") or {}
+                    if options.get("vni"):
+                        evpn["vni_options"] = [
+                            {
+                                "vni": _xml_text(vni["name"]),
+                                "vrf_target": _xml_text((vni.get("vrf-target") or {}).get("community")),
+                            }
+                            for vni in utils.to_list(options["vni"])
+                        ]
+                    if evpn:
+                        protocol_list.append(dict(name="evpn", **evpn))
                 family_cfg = protocol_cfg.get("family")
                 if not isinstance(family_cfg, dict):
                     continue
@@ -328,6 +357,17 @@ class Routing_instancesFacts(object):
             instance_dict["bridge_domains"] = br_domain_lst
 
         return utils.remove_empties(instance_dict)
+
+    def _parse_vlan(self, vlan):
+        entry = {"name": _xml_text(vlan["name"])}
+        for key in ("vlan-id", "l3-interface"):
+            if key in vlan:
+                entry[key.replace("-", "_")] = _xml_text(vlan[key])
+        if vlan.get("interface"):
+            entry["interfaces"] = [_xml_text(member["name"]) for member in utils.to_list(vlan["interface"])]
+        if vlan.get("vxlan") and "vni" in vlan["vxlan"]:
+            entry["vxlan"] = {"vni": _xml_text(vlan["vxlan"]["vni"])}
+        return entry
 
     def parse_interface(self, interface):
         """
