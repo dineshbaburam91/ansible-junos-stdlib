@@ -345,6 +345,9 @@ class Routing_instances(ConfigBase):
                     build_child_xml_node(node, "interface-name", source["name"])
                 if source.get("family"):
                     build_child_xml_node(node, source["family"])
+            if instance.get("vrf_table_label") is not None:
+                attrs = None if instance["vrf_table_label"] else {"delete": "delete"}
+                build_child_xml_node(rinst_node, "vrf-table-label", None, attrs)
             if instance.get("vrf_target"):
                 target = instance["vrf_target"]
                 node = build_child_xml_node(rinst_node, "vrf-target")
@@ -427,13 +430,20 @@ class Routing_instances(ConfigBase):
             if not protocol:
                 continue
             protocol_name = protocol.get("name")
-            evpn_options = any(protocol.get(key) is not None for key in ("encapsulation", "default_gateway", "vni_options"))
+            evpn_keys = ("encapsulation", "default_gateway", "vni_options", "irb_symmetric_routing", "ip_prefix_routes")
+            evpn_options = any(protocol.get(key) is not None for key in evpn_keys)
             if evpn_options and protocol_name != "evpn":
-                self._module.fail_json(msg="encapsulation, default_gateway and vni_options require protocol name evpn")
+                self._module.fail_json(msg="%s require protocol name evpn" % ", ".join(evpn_keys))
             if not protocol_name:
                 continue
             protocol_node = build_child_xml_node(protocols_node, protocol_name)
             if evpn_options:
+                for key in ("irb_symmetric_routing", "ip_prefix_routes"):
+                    if protocol.get(key) is not None:
+                        node = build_child_xml_node(protocol_node, key.replace("_", "-"))
+                        for field, value in protocol[key].items():
+                            if value is not None:
+                                build_child_xml_node(node, field, value)
                 for key in ("encapsulation", "default_gateway"):
                     if protocol.get(key) is not None:
                         build_child_xml_node(protocol_node, key.replace("_", "-"), protocol[key])

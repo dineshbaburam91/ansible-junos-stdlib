@@ -141,6 +141,64 @@ class TestJunosRouting_instancesModule(TestJunosModule):
             self.execute_show_command.return_value = xml
             self.assertEqual(self.execute_module(changed=False)["gathered"], config)
 
+    def instance_from_command(self, command):
+        return xmltodict.parse(
+            command, process_namespaces=True,
+            namespaces={"urn:ietf:params:xml:ns:netconf:base:1.0": None},
+        )["routing-instances"]["instance"]
+
+    def test_evpn_vrf_render_parse_and_gather(self):
+        config = [dict(
+            name="blue", type="vrf", vrf_target=dict(target="target:4259840401L:216"),
+            vrf_table_label=True, protocols=[dict(
+                name="evpn", irb_symmetric_routing=dict(vni=2),
+                ip_prefix_routes=dict(advertise="direct-nexthop", encapsulation="vxlan", vni=3),
+            )],
+        )]
+        instance = (
+            "<instance><name>blue</name><instance-type>vrf</instance-type>"
+            "<vrf-target><community>target:4259840401L:216</community></vrf-target><vrf-table-label/>"
+            "<protocols><evpn><irb-symmetric-routing><vni>2</vni></irb-symmetric-routing>"
+            "<ip-prefix-routes><advertise>direct-nexthop</advertise><encapsulation>vxlan</encapsulation>"
+            "<vni>3</vni></ip-prefix-routes></evpn></protocols></instance>"
+        )
+        set_module_args(dict(state="rendered", config=config))
+        rendered = self.execute_module()["rendered"]
+        self.assertEqual(self.instance_from_command(rendered), xmltodict.parse(instance)["instance"])
+        xml = "<rpc-reply><configuration><routing-instances>" + instance + "</routing-instances></configuration></rpc-reply>"
+        set_module_args(dict(state="parsed", running_config=xml))
+        self.assertEqual(self.execute_module()["parsed"], config)
+        set_module_args(dict(state="gathered"))
+        with patch.object(self, "load_fixtures"):
+            self.execute_show_command.side_effect = None
+            self.execute_show_command.return_value = xml
+            self.assertEqual(self.execute_module()["gathered"], config)
+
+    def test_evpn_vrf_partial_merge(self):
+        for option in ("irb_symmetric_routing", "ip_prefix_routes"):
+            with self.subTest(option=option):
+                config = [dict(name="blue", protocols=[{"name": "evpn", option: {"vni": 4}}])]
+                set_module_args(dict(state="merged", config=config))
+                command, = self.execute_module(changed=True)["commands"]
+                self.assertEqual(self.instance_from_command(command), {
+                    "name": "blue", "protocols": {"evpn": {option.replace("_", "-"): {"vni": "4"}}},
+                })
+
+    def test_vrf_table_label_disable(self):
+        set_module_args(dict(state="merged", config=[dict(name="blue", vrf_table_label=False)]))
+        command, = self.execute_module(changed=True)["commands"]
+        self.assertEqual(self.instance_from_command(command), {"name": "blue", "vrf-table-label": {"@delete": "delete"}})
+        self.mock_commit_configuration.reset_mock()
+        self.load_config.return_value = ""
+        self.execute_module(changed=False)
+        self.mock_commit_configuration.assert_not_called()
+
+    def test_ip_prefix_routes_requires_evpn(self):
+        set_module_args(dict(state="rendered", config=[dict(name="blue", protocols=[
+            dict(name="bgp", ip_prefix_routes=dict(vni=3)),
+        ])]))
+        self.assertIn("require protocol name evpn", self.execute_module(failed=True)["msg"])
+
     def test_mac_vrf_merge_single_vni_target(self):
         set_module_args(dict(state="merged", config=[dict(name="fabric", protocols=[
             dict(name="evpn", vni_options=[dict(vni=10, vrf_target="target:4259840401L:11")]),

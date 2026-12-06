@@ -84,6 +84,7 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                 "qualified_bum_pruning_mode": {"type": "bool"},
                 "route_distinguisher": {"type": "str"},
                 "service_type": {"type": "str", "choices": ["vlan-aware", "vlan-based", "vlan-bundle"]},
+                "vrf_table_label": {"type": "bool"},
                 "vrf_target": {
                     "type": "dict",
                     "options": {"target": {"type": "str"}, "auto": {"type": "bool"}},
@@ -118,6 +119,18 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                     "options": {
                         "encapsulation": {"type": "str"},
                         "default_gateway": {"type": "str", "choices": ["advertise", "do-not-advertise", "no-gateway-community"]},
+                        "irb_symmetric_routing": {
+                            "type": "dict",
+                            "options": {"vni": {"type": "int", "required": True}},
+                        },
+                        "ip_prefix_routes": {
+                            "type": "dict",
+                            "options": {
+                                "advertise": {"type": "str", "choices": ["gateway-address", "direct-nexthop"]},
+                                "encapsulation": {"type": "str", "choices": ["mpls", "vxlan", "srv6"]},
+                                "vni": {"type": "int"},
+                            },
+                        },
                         "vni_options": {
                             "type": "list",
                             "elements": "dict",

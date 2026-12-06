@@ -189,6 +189,8 @@ class Routing_instancesFacts(object):
                 if family in source:
                     vtep["family"] = family
             instance_dict["vtep_source_interface"] = vtep
+        if "vrf-table-label" in instance:
+            instance_dict["vrf_table_label"] = True
         if instance.get("vrf-target"):
             target = instance["vrf-target"]
             vrf_target = {"target": _xml_text(target.get("community"))}
@@ -296,6 +298,14 @@ class Routing_instancesFacts(object):
                     continue
                 if protocol_name == "evpn":
                     evpn = {}
+                    symmetric = protocol_cfg.get("irb-symmetric-routing") or {}
+                    if "vni" in symmetric:
+                        evpn["irb_symmetric_routing"] = {"vni": _xml_text(symmetric["vni"])}
+                    if "ip-prefix-routes" in protocol_cfg:
+                        routes = protocol_cfg["ip-prefix-routes"] or {}
+                        evpn["ip_prefix_routes"] = {
+                            key: _xml_text(routes[key]) for key in ("advertise", "encapsulation", "vni") if key in routes
+                        }
                     for key in ("encapsulation", "default-gateway"):
                         if key in protocol_cfg:
                             evpn[key.replace("-", "_")] = _xml_text(protocol_cfg[key])

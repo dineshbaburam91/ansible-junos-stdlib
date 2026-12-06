@@ -176,12 +176,15 @@ options:
             description: Source address family.
             type: str
             choices: [inet, inet6]
+      vrf_table_label:
+        description: Enable the VRF table label or remove it when false. Omit to leave it unchanged when merging.
+        type: bool
       vrf_target:
         description: Instance route target configuration.
         type: dict
         suboptions:
           target:
-            description: Community used for import and export.
+            description: Community used for import and export, for example C(target:4259840401L:216).
             type: str
           auto:
             description: Enable or remove automatic route target derivation.
@@ -258,6 +261,29 @@ options:
             description: EVPN default gateway advertisement mode.
             type: str
             choices: [advertise, do-not-advertise, no-gateway-community]
+          irb_symmetric_routing:
+            description: Symmetric IRB settings for EVPN.
+            type: dict
+            suboptions:
+              vni:
+                description: VNI used for symmetric routing of EVPN type 2 routes.
+                type: int
+                required: true
+          ip_prefix_routes:
+            description: IP prefix advertisement settings for EVPN type 5 routes.
+            type: dict
+            suboptions:
+              advertise:
+                description: Nexthop advertisement mode for IP prefixes.
+                type: str
+                choices: [gateway-address, direct-nexthop]
+              encapsulation:
+                description: Encapsulation used for IP prefixes.
+                type: str
+                choices: [mpls, vxlan, srv6]
+              vni:
+                description: VNI used for IP prefix routes, independent of the symmetric IRB VNI.
+                type: int
           vni_options:
             description: Per-VNI settings for EVPN.
             type: list
