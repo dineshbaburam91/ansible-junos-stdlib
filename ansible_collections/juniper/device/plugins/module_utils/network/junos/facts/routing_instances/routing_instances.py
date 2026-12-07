@@ -251,10 +251,28 @@ class Routing_instancesFacts(object):
                 vrf_exp_lst.append(vrf_exp)
             instance_dict["vrf_exports"] = vrf_exp_lst
 
-        # read routing-options prefix limits
         if instance.get("routing-options"):
             routing_options = instance.get("routing-options")
             routing_options_list = []
+            general = {}
+            if "router-id" in routing_options:
+                general["router_id"] = _xml_text(routing_options["router-id"])
+            if "multipath" in routing_options:
+                general["multipath"] = True
+            static = routing_options.get("static") or {}
+            for route in utils.to_list(static.get("route")):
+                entry = {"destination": _xml_text(route["name"])}
+                for action in ("discard", "reject"):
+                    if action in route:
+                        entry["action"] = action
+                if "tag" in route:
+                    entry["tag"] = int(_xml_text(route["tag"]))
+                if "install" in route or "no-install" in route:
+                    entry["install"] = "install" in route
+                if "action" in entry or "tag" in entry:
+                    general.setdefault("static", []).append(entry)
+            if general:
+                routing_options_list.append(general)
             if isinstance(routing_options.get("rib"), list):
                 ribs = routing_options.get("rib")
             else:

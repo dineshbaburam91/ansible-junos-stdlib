@@ -303,10 +303,35 @@ options:
         description: Route distinguisher for this instance
         type: str
       routing_options:
-        description: Routing table maximum-prefix configuration.
+        description: Instance routing options and routing table prefix limits.
         type: list
         elements: dict
         suboptions:
+          router_id:
+            description: IPv4 router ID for this routing instance.
+            type: str
+          multipath:
+            description: Enable multipath, or explicitly disable it with C(false). Omit to leave it unchanged when merging.
+            type: bool
+          static:
+            description: Static routes in the instance's default routing table. Merging updates only the specified leaves.
+            type: list
+            elements: dict
+            suboptions:
+              destination:
+                description: Destination prefix of the static route.
+                type: str
+                required: true
+              action:
+                description: Route action. Specify at least one of I(action) or I(tag).
+                choices: [discard, reject]
+                type: str
+              tag:
+                description: Numeric route tag. Required when no action is specified.
+                type: int
+              install:
+                description: Configure C(install) if true or C(no-install) if false, independently of the route action.
+                type: bool
           family:
             description: Address family for the routing table.
             type: str

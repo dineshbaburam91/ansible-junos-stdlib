@@ -184,6 +184,85 @@ class TestJunosRouting_instancesModule(TestJunosModule):
                     "name": "blue", "protocols": {"evpn": {option.replace("_", "-"): {"vni": "4"}}},
                 })
 
+    def test_static_routes_render_parse(self):
+        config = [dict(name="blue", routing_options=[
+            dict(router_id="10.1.1.1", multipath=True, static=[
+                dict(destination="1.1.1.1/32", action="discard", tag=0, install=True),
+                dict(destination="2.2.2.2/32", action="reject", install=False),
+                dict(destination="3.3.3.3/32", tag=65333),
+            ]),
+            dict(name="rib", family="ipv4", maximum_prefixes=100),
+        ])]
+        instance = (
+            "<instance><name>blue</name><routing-options><router-id>10.1.1.1</router-id><multipath/>"
+            "<static><route><name>1.1.1.1/32</name><discard/><tag>0</tag><install/></route>"
+            "<route><name>2.2.2.2/32</name><reject/><no-install/></route>"
+            "<route><name>3.3.3.3/32</name><tag>65333</tag></route></static>"
+            "<rib><name>blue.inet.0</name><maximum-prefixes>100</maximum-prefixes></rib></routing-options></instance>"
+        )
+        set_module_args(dict(state="rendered", config=config))
+        self.assertEqual(self.instance_from_command(self.execute_module()["rendered"]), xmltodict.parse(instance)["instance"])
+        xml = "<rpc-reply><configuration><routing-instances>" + instance + "</routing-instances></configuration></rpc-reply>"
+        set_module_args(dict(state="parsed", running_config=xml))
+        self.assertEqual(self.execute_module()["parsed"], config)
+
+    def test_static_route_partial_merge(self):
+        xml = (
+            "<rpc-reply><configuration><routing-instances><instance><name>blue</name><routing-options>"
+            "<multipath/><static><route><name>1.1.1.1/32</name><discard/><tag>5</tag><install/></route>"
+            "</static></routing-options></instance></routing-instances></configuration></rpc-reply>"
+        )
+        with patch.object(self, "load_fixtures"):
+            self.execute_show_command.return_value = xml
+            for desired, expected in [
+                (dict(tag=6), {"tag": "6"}),
+                (dict(action="reject", install=False), {
+                    "discard": {"@delete": "delete"}, "reject": None,
+                    "install": {"@delete": "delete"}, "no-install": None,
+                }),
+            ]:
+                with self.subTest(desired=desired):
+                    route = dict(destination="1.1.1.1/32", **desired)
+                    set_module_args(dict(state="merged", config=[dict(name="blue", routing_options=[dict(static=[route])])]))
+                    command, = self.execute_module(changed=True)["commands"]
+                    self.assertEqual(self.instance_from_command(command)["routing-options"], {
+                        "static": {"route": {"name": route["destination"], **expected}},
+                    })
+
+    def test_static_routes_unchanged_merge_and_replace_omissions(self):
+        xml = (
+            "<rpc-reply><configuration><routing-instances><instance><name>blue</name><routing-options>"
+            "<router-id>10.1.1.1</router-id><static><route><name>1.1.1.1/32</name><discard/><tag>5</tag></route>"
+            "<route><name>2.2.2.2/32</name><reject/></route></static></routing-options></instance>"
+            "</routing-instances></configuration></rpc-reply>"
+        )
+        config = [dict(name="blue", routing_options=[dict(static=[dict(destination="1.1.1.1/32", action="discard")])])]
+        with patch.object(self, "load_fixtures"):
+            self.execute_show_command.return_value = xml
+            set_module_args(dict(state="merged", config=config))
+            self.load_config.return_value = ""
+            command, = self.execute_module(changed=False)["commands"]
+            self.assertEqual(self.instance_from_command(command), {"name": "blue"})
+            self.mock_commit_configuration.assert_not_called()
+
+            set_module_args(dict(state="replaced", config=config))
+            self.load_config.return_value = "diff"
+            command, = self.execute_module(changed=True)["commands"]
+            self.assertEqual(self.instance_from_command(command), [
+                {"name": "blue", "@delete": "delete"},
+                {"name": "blue", "routing-options": {"static": {"route": {"name": "1.1.1.1/32", "discard": None}}}},
+            ])
+
+    def test_static_route_requires_action_or_tag(self):
+        route = dict(destination="1.1.1.1/32", install=True)
+        set_module_args(dict(state="rendered", config=[dict(name="blue", routing_options=[dict(static=[route])])]))
+        self.assertIn("action, tag", self.execute_module(failed=True)["msg"])
+
+    def test_explicit_multipath_disable(self):
+        set_module_args(dict(state="rendered", config=[dict(name="blue", routing_options=[dict(multipath=False)])]))
+        options = self.instance_from_command(self.execute_module()["rendered"])["routing-options"]
+        self.assertEqual(options, {"multipath": {"@delete": "delete"}})
+
     def test_vrf_table_label_disable(self):
         set_module_args(dict(state="merged", config=[dict(name="blue", vrf_table_label=False)]))
         command, = self.execute_module(changed=True)["commands"]

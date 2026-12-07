@@ -217,6 +217,7 @@ class Routing_instances(ConfigBase):
                   the current configuration
         """
         instance_xml = []
+        existing = {item["name"]: item for item in have} if self.state == "merged" else {}
         rinst_node = None
         for instance in want:
             rinst_node = build_root_xml_node("instance")
@@ -331,7 +332,8 @@ class Routing_instances(ConfigBase):
                 )
 
             if instance.get("routing_options"):
-                self._render_routing_options(rinst_node, instance)
+                previous = existing.get(instance["name"], {}).get("routing_options", [])
+                self._render_routing_options(rinst_node, instance, previous)
 
             if instance.get("protocols"):
                 self._render_protocols(rinst_node, instance)
@@ -390,14 +392,47 @@ class Routing_instances(ConfigBase):
                 vxlan = build_child_xml_node(node, "vxlan")
                 build_child_xml_node(vxlan, "vni", vlan["vxlan"]["vni"])
 
-    def _render_routing_options(self, rinst_node, instance):
+    def _render_static_route(self, parent, route, previous):
+        node = build_child_xml_node(parent, "route")
+        build_child_xml_node(node, "name", route["destination"])
+        action = route.get("action")
+        if action is not None and action != previous.get("action"):
+            if previous.get("action"):
+                build_child_xml_node(node, previous["action"], attrib={"delete": "delete"})
+            build_child_xml_node(node, action)
+        if route.get("tag") is not None and route["tag"] != previous.get("tag"):
+            build_child_xml_node(node, "tag", str(route["tag"]))
+        install = route.get("install")
+        if install is not None and install != previous.get("install"):
+            if previous.get("install") is not None:
+                build_child_xml_node(node, "no-install" if install else "install", attrib={"delete": "delete"})
+            build_child_xml_node(node, "install" if install else "no-install")
+        if len(node) == 1:
+            parent.remove(node)
+
+    def _render_routing_options(self, rinst_node, instance, previous):
         routing_options = instance.get("routing_options")
         if not routing_options:
             return
 
         routing_options_node = build_child_xml_node(rinst_node, "routing-options")
+        current = {key: value for option in previous for key, value in option.items()}
+        routes = {route["destination"]: route for route in current.get("static", [])}
         for option in routing_options:
             if not option:
+                continue
+            if option.get("router_id") is not None and option["router_id"] != current.get("router_id"):
+                build_child_xml_node(routing_options_node, "router-id", option["router_id"])
+            multipath = option.get("multipath")
+            if multipath is not None and (self.state == "rendered" or multipath != current.get("multipath", False)):
+                build_child_xml_node(routing_options_node, "multipath", attrib=None if multipath else {"delete": "delete"})
+            if option.get("static"):
+                static = build_child_xml_node(routing_options_node, "static")
+                for route in option["static"]:
+                    self._render_static_route(static, route, routes.get(route["destination"], {}))
+                if not len(static):
+                    routing_options_node.remove(static)
+            if not any(option.get(key) is not None for key in ("family", "name", "maximum_prefixes", "threshold")):
                 continue
             family = option.get("family")
             family_name = "inet" if family == "ipv4" else "inet6" if family == "ipv6" else family
@@ -419,6 +454,8 @@ class Routing_instances(ConfigBase):
                 if option.get("threshold") is not None:
                     threshold_node = build_child_xml_node(max_prefixes_node, "threshold")
                     threshold_node.text = str(option.get("threshold"))
+        if not len(routing_options_node):
+            rinst_node.remove(routing_options_node)
 
     def _render_protocols(self, rinst_node, instance):
         protocols = instance.get("protocols")

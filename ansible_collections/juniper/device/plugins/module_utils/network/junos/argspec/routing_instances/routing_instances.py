@@ -107,6 +107,19 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                 "routing_options": {
                     "elements": "dict",
                     "options": {
+                        "router_id": {"type": "str"},
+                        "multipath": {"type": "bool"},
+                        "static": {
+                            "type": "list",
+                            "elements": "dict",
+                            "required_one_of": [["action", "tag"]],
+                            "options": {
+                                "destination": {"type": "str", "required": True},
+                                "action": {"type": "str", "choices": ["discard", "reject"]},
+                                "tag": {"type": "int"},
+                                "install": {"type": "bool"},
+                            },
+                        },
                         "family": {"choices": ["ipv4", "ipv6"], "type": "str"},
                         "maximum_prefixes": {"type": "int"},
                         "name": {"type": "str"},
