@@ -401,7 +401,8 @@ class Routing_instances(ConfigBase):
                 build_child_xml_node(node, previous["action"], attrib={"delete": "delete"})
             build_child_xml_node(node, action)
         if route.get("tag") is not None and route["tag"] != previous.get("tag"):
-            build_child_xml_node(node, "tag", str(route["tag"]))
+            tag = build_child_xml_node(node, "tag")
+            build_child_xml_node(tag, "metric-value", str(route["tag"]))
         install = route.get("install")
         if install is not None and install != previous.get("install"):
             if previous.get("install") is not None:

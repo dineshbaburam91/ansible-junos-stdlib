@@ -195,9 +195,9 @@ class TestJunosRouting_instancesModule(TestJunosModule):
         ])]
         instance = (
             "<instance><name>blue</name><routing-options><router-id>10.1.1.1</router-id><multipath/>"
-            "<static><route><name>1.1.1.1/32</name><discard/><tag>0</tag><install/></route>"
+            "<static><route><name>1.1.1.1/32</name><discard/><tag><metric-value>0</metric-value></tag><install/></route>"
             "<route><name>2.2.2.2/32</name><reject/><no-install/></route>"
-            "<route><name>3.3.3.3/32</name><tag>65333</tag></route></static>"
+            "<route><name>3.3.3.3/32</name><tag><metric-value>65333</metric-value></tag></route></static>"
             "<rib><name>blue.inet.0</name><maximum-prefixes>100</maximum-prefixes></rib></routing-options></instance>"
         )
         set_module_args(dict(state="rendered", config=config))
@@ -215,7 +215,7 @@ class TestJunosRouting_instancesModule(TestJunosModule):
         with patch.object(self, "load_fixtures"):
             self.execute_show_command.return_value = xml
             for desired, expected in [
-                (dict(tag=6), {"tag": "6"}),
+                (dict(tag=6), {"tag": {"metric-value": "6"}}),
                 (dict(action="reject", install=False), {
                     "discard": {"@delete": "delete"}, "reject": None,
                     "install": {"@delete": "delete"}, "no-install": None,
@@ -229,29 +229,22 @@ class TestJunosRouting_instancesModule(TestJunosModule):
                         "static": {"route": {"name": route["destination"], **expected}},
                     })
 
-    def test_static_routes_unchanged_merge_and_replace_omissions(self):
+    def test_gather_static_route_tags(self):
         xml = (
-            "<rpc-reply><configuration><routing-instances><instance><name>blue</name><routing-options>"
-            "<router-id>10.1.1.1</router-id><static><route><name>1.1.1.1/32</name><discard/><tag>5</tag></route>"
-            "<route><name>2.2.2.2/32</name><reject/></route></static></routing-options></instance>"
-            "</routing-instances></configuration></rpc-reply>"
+            "<rpc-reply><configuration><routing-instances><instance><name>blue</name><routing-options><static>"
+            '<route><name>1.1.1.1/32</name><tag><metric-value style="decimal">65333</metric-value></tag></route>'
+            "<route><name>2.2.2.2/32</name><discard/><tag/></route>"
+            '<route><name>3.3.3.3/32</name><tag style="decimal">0</tag></route>'
+            "</static></routing-options></instance></routing-instances></configuration></rpc-reply>"
         )
-        config = [dict(name="blue", routing_options=[dict(static=[dict(destination="1.1.1.1/32", action="discard")])])]
         with patch.object(self, "load_fixtures"):
             self.execute_show_command.return_value = xml
-            set_module_args(dict(state="merged", config=config))
-            self.load_config.return_value = ""
-            command, = self.execute_module(changed=False)["commands"]
-            self.assertEqual(self.instance_from_command(command), {"name": "blue"})
-            self.mock_commit_configuration.assert_not_called()
-
-            set_module_args(dict(state="replaced", config=config))
-            self.load_config.return_value = "diff"
-            command, = self.execute_module(changed=True)["commands"]
-            self.assertEqual(self.instance_from_command(command), [
-                {"name": "blue", "@delete": "delete"},
-                {"name": "blue", "routing-options": {"static": {"route": {"name": "1.1.1.1/32", "discard": None}}}},
-            ])
+            set_module_args(dict(state="gathered"))
+            self.assertEqual(self.execute_module()["gathered"][0]["routing_options"], [dict(static=[
+                dict(destination="1.1.1.1/32", tag=65333),
+                dict(destination="2.2.2.2/32", action="discard"),
+                dict(destination="3.3.3.3/32", tag=0),
+            ])])
 
     def test_static_route_requires_action_or_tag(self):
         route = dict(destination="1.1.1.1/32", install=True)

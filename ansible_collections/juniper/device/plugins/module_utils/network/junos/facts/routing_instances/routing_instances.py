@@ -265,8 +265,12 @@ class Routing_instancesFacts(object):
                 for action in ("discard", "reject"):
                     if action in route:
                         entry["action"] = action
-                if "tag" in route:
-                    entry["tag"] = int(_xml_text(route["tag"]))
+                tag = route.get("tag")
+                if isinstance(tag, dict) and "metric-value" in tag:
+                    tag = tag["metric-value"]
+                tag_value = _xml_text(tag)
+                if tag_value is not None:
+                    entry["tag"] = int(tag_value)
                 if "install" in route or "no-install" in route:
                     entry["install"] = "install" in route
                 if "action" in entry or "tag" in entry:
