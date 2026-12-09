@@ -323,11 +323,18 @@ options:
                 type: str
                 required: true
               action:
-                description: Route action. Specify at least one of I(action) or I(tag).
+                description: Route action. Mutually exclusive with I(next_hop).
                 choices: [discard, reject]
                 type: str
+              next_hop:
+                description: Forwarding next hops. When specified, replaces the route's existing next hops or discard/reject action.
+                type: list
+                elements: str
+              active:
+                description: Configure C(active) if true or C(passive) if false. Omit to preserve this setting when merging.
+                type: bool
               tag:
-                description: Numeric route tag. Required when no action is specified.
+                description: Numeric route tag. Required when neither I(action) nor I(next_hop) is specified.
                 type: int
               install:
                 description: Configure C(install) if true or C(no-install) if false, independently of the route action.

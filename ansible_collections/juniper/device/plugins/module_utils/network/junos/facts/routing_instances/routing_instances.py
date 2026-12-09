@@ -265,6 +265,10 @@ class Routing_instancesFacts(object):
                 for action in ("discard", "reject"):
                     if action in route:
                         entry["action"] = action
+                if "next-hop" in route:
+                    entry["next_hop"] = [_xml_text(hop) for hop in utils.to_list(route["next-hop"])]
+                if "active" in route or "passive" in route:
+                    entry["active"] = "active" in route
                 tag = route.get("tag")
                 if isinstance(tag, dict) and "metric-value" in tag:
                     tag = tag["metric-value"]
@@ -273,7 +277,7 @@ class Routing_instancesFacts(object):
                     entry["tag"] = int(tag_value)
                 if "install" in route or "no-install" in route:
                     entry["install"] = "install" in route
-                if "action" in entry or "tag" in entry:
+                if "action" in entry or "tag" in entry or entry.get("next_hop"):
                     general.setdefault("static", []).append(entry)
             if general:
                 routing_options_list.append(general)

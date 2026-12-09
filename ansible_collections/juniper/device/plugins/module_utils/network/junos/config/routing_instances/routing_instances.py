@@ -396,10 +396,28 @@ class Routing_instances(ConfigBase):
         node = build_child_xml_node(parent, "route")
         build_child_xml_node(node, "name", route["destination"])
         action = route.get("action")
-        if action is not None and action != previous.get("action"):
-            if previous.get("action"):
-                build_child_xml_node(node, previous["action"], attrib={"delete": "delete"})
-            build_child_xml_node(node, action)
+        next_hops = route.get("next_hop")
+        delete = {"delete": "delete"}
+        if next_hops == []:
+            self._module.fail_json(msg="next_hop must contain at least one next hop for {0}".format(route["destination"]))
+        if action is not None or next_hops is not None:
+            old_action = previous.get("action")
+            old_hops = previous.get("next_hop", [])
+            if old_action and old_action != action:
+                build_child_xml_node(node, old_action, attrib=delete)
+            for hop in old_hops:
+                if hop not in (next_hops or []):
+                    build_child_xml_node(node, "next-hop", hop, delete)
+            if action and action != old_action:
+                build_child_xml_node(node, action)
+            for hop in next_hops or []:
+                if hop not in old_hops:
+                    build_child_xml_node(node, "next-hop", hop)
+        active = route.get("active")
+        if active is not None and active != previous.get("active"):
+            if previous.get("active") is not None:
+                build_child_xml_node(node, "passive" if active else "active", attrib=delete)
+            build_child_xml_node(node, "active" if active else "passive")
         if route.get("tag") is not None and route["tag"] != previous.get("tag"):
             tag = build_child_xml_node(node, "tag")
             build_child_xml_node(tag, "metric-value", str(route["tag"]))

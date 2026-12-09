@@ -112,10 +112,13 @@ class Routing_instancesArgs(object):  # pylint: disable=R0903
                         "static": {
                             "type": "list",
                             "elements": "dict",
-                            "required_one_of": [["action", "tag"]],
+                            "required_one_of": [["action", "tag", "next_hop"]],
+                            "mutually_exclusive": [["action", "next_hop"]],
                             "options": {
                                 "destination": {"type": "str", "required": True},
                                 "action": {"type": "str", "choices": ["discard", "reject"]},
+                                "next_hop": {"type": "list", "elements": "str"},
+                                "active": {"type": "bool"},
                                 "tag": {"type": "int"},
                                 "install": {"type": "bool"},
                             },

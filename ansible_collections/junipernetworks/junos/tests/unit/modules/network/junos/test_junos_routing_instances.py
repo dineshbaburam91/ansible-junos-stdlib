@@ -190,6 +190,7 @@ class TestJunosRouting_instancesModule(TestJunosModule):
                 dict(destination="1.1.1.1/32", action="discard", tag=0, install=True),
                 dict(destination="2.2.2.2/32", action="reject", install=False),
                 dict(destination="3.3.3.3/32", tag=65333),
+                dict(destination="4.4.4.4/32", next_hop=["5.5.5.5", "6.6.6.6"], active=False),
             ]),
             dict(name="rib", family="ipv4", maximum_prefixes=100),
         ])]
@@ -197,7 +198,9 @@ class TestJunosRouting_instancesModule(TestJunosModule):
             "<instance><name>blue</name><routing-options><router-id>10.1.1.1</router-id><multipath/>"
             "<static><route><name>1.1.1.1/32</name><discard/><tag><metric-value>0</metric-value></tag><install/></route>"
             "<route><name>2.2.2.2/32</name><reject/><no-install/></route>"
-            "<route><name>3.3.3.3/32</name><tag><metric-value>65333</metric-value></tag></route></static>"
+            "<route><name>3.3.3.3/32</name><tag><metric-value>65333</metric-value></tag></route>"
+            "<route><name>4.4.4.4/32</name><next-hop>5.5.5.5</next-hop><next-hop>6.6.6.6</next-hop>"
+            "<passive/></route></static>"
             "<rib><name>blue.inet.0</name><maximum-prefixes>100</maximum-prefixes></rib></routing-options></instance>"
         )
         set_module_args(dict(state="rendered", config=config))
@@ -216,6 +219,10 @@ class TestJunosRouting_instancesModule(TestJunosModule):
             self.execute_show_command.return_value = xml
             for desired, expected in [
                 (dict(tag=6), {"tag": {"metric-value": "6"}}),
+                (dict(action="discard", active=True), {"active": None}),
+                (dict(next_hop="5.5.5.5", active=True), {
+                    "discard": {"@delete": "delete"}, "next-hop": "5.5.5.5", "active": None,
+                }),
                 (dict(action="reject", install=False), {
                     "discard": {"@delete": "delete"}, "reject": None,
                     "install": {"@delete": "delete"}, "no-install": None,
@@ -246,7 +253,36 @@ class TestJunosRouting_instancesModule(TestJunosModule):
                 dict(destination="3.3.3.3/32", tag=0),
             ])])
 
-    def test_static_route_requires_action_or_tag(self):
+    def test_static_route_existing_active_next_hop(self):
+        xml = (
+            "<rpc-reply><configuration><routing-instances><instance><name>blue</name><routing-options>"
+            "<static><route><name>3.3.3.3/32</name><next-hop>5.5.5.5</next-hop><active/></route></static>"
+            "</routing-options></instance></routing-instances></configuration></rpc-reply>"
+        )
+        with patch.object(self, "load_fixtures"):
+            self.execute_show_command.return_value = xml
+            route = dict(destination="3.3.3.3/32", next_hop="5.5.5.5", active=True)
+            set_module_args(dict(config=[dict(name="blue", routing_options=[dict(static=[route])])]))
+            self.load_config.return_value = ""
+            command, = self.execute_module(changed=False)["commands"]
+            self.assertEqual(self.instance_from_command(command), {"name": "blue"})
+            self.mock_commit_configuration.assert_not_called()
+
+            route = dict(destination="3.3.3.3/32", action="reject", active=False)
+            set_module_args(dict(config=[dict(name="blue", routing_options=[dict(static=[route])])]))
+            self.load_config.return_value = "diff"
+            command, = self.execute_module(changed=True)["commands"]
+            self.assertEqual(self.instance_from_command(command)["routing-options"]["static"]["route"], {
+                "name": route["destination"], "next-hop": {"@delete": "delete", "#text": "5.5.5.5"},
+                "active": {"@delete": "delete"}, "reject": None, "passive": None,
+            })
+
+    def test_static_route_action_conflicts_with_next_hop(self):
+        route = dict(destination="3.3.3.3/32", action="reject", next_hop="5.5.5.5")
+        set_module_args(dict(state="rendered", config=[dict(name="blue", routing_options=[dict(static=[route])])]))
+        self.assertIn("mutually exclusive", self.execute_module(failed=True)["msg"])
+
+    def test_static_route_requires_action_tag_or_next_hop(self):
         route = dict(destination="1.1.1.1/32", install=True)
         set_module_args(dict(state="rendered", config=[dict(name="blue", routing_options=[dict(static=[route])])]))
         self.assertIn("action, tag", self.execute_module(failed=True)["msg"])
